@@ -1,0 +1,90 @@
+{
+  "recommended_model": "XGBoost",
+  "selection_reason": "XGBoost achieved lower Validation MAE (10.71 vs 11.57) and lower NASA Penalty Score (18808.5 vs 30669.5).",
+  "evaluation_summary": {
+    "train_engine_count": 80,
+    "validation_engine_count": 20,
+    "validation_records_count": 4070,
+    "test_engine_count": 100,
+    "validation_engine_ids": [
+      1,
+      5,
+      11,
+      13,
+      19,
+      23,
+      31,
+      32,
+      34,
+      40,
+      45,
+      46,
+      54,
+      71,
+      74,
+      77,
+      78,
+      81,
+      84,
+      91
+    ]
+  },
+  "validation_all_cycles": {
+    "random_forest": {
+      "mae": 11.565565836957004,
+      "rmse": 16.5955760942709,
+      "r2": 0.8417344229495901,
+      "median_ae": 7.388565579689036,
+      "nasa_score": 30669.4900183238,
+      "sample_count": 4070
+    },
+    "xgboost": {
+      "mae": 10.705482482910156,
+      "rmse": 14.776371955871582,
+      "r2": 0.8745307326316833,
+      "median_ae": 7.413509368896484,
+      "nasa_score": 18808.46974907649,
+      "sample_count": 4070
+    }
+  },
+  "validation_final_cycle": {
+    "random_forest": {
+      "mae": 2.722184269706227,
+      "rmse": 2.9398910410953056,
+      "r2": 0.0,
+      "median_ae": 2.4442905661557095,
+      "nasa_score": 6.425160026008859,
+      "sample_count": 20
+    },
+    "xgboost": {
+      "mae": 3.6799206733703613,
+      "rmse": 4.018517971038818,
+      "r2": 0.0,
+      "median_ae": 3.5817983150482178,
+      "nasa_score": 9.289718640172923,
+      "sample_count": 20
+    }
+  },
+  "official_test_final_cycle": {
+    "random_forest": {
+      "mae": 12.74839177842474,
+      "rmse": 17.399719686899626,
+      "r2": 0.8114724625894213,
+      "median_ae": 9.058206389924614,
+      "nasa_score": 764.4316625328162,
+      "sample_count": 100
+    },
+    "xgboost": {
+      "mae": 11.368294715881348,
+      "rmse": 15.762073516845703,
+      "r2": 0.84529048204422,
+      "median_ae": 7.619190216064453,
+      "nasa_score": 502.5115268934163,
+      "sample_count": 100
+    }
+  },
+  "training_time_seconds": {
+    "random_forest": 7.78,
+    "xgboost": 0.46
+  }
+}
