@@ -1,0 +1,92 @@
+{
+  "method": "Split Conformal Prediction (Engine-Stratified & Regime-Aware)",
+  "random_seed": 42,
+  "rul_cap": 125,
+  "calibration_engines": [
+    1,
+    5,
+    13,
+    31,
+    34,
+    40,
+    54,
+    71,
+    74,
+    91
+  ],
+  "coverage_eval_engines": [
+    11,
+    19,
+    23,
+    32,
+    45,
+    46,
+    77,
+    78,
+    81,
+    84
+  ],
+  "calibration_samples": 2007,
+  "coverage_eval_samples": 2063,
+  "test_set_used": false,
+  "models": {
+    "random_forest": {
+      "global_quantiles": {
+        "q90": 22.332,
+        "q95": 28.984
+      },
+      "regime_quantiles": {
+        "low_rul": {
+          "q90": 7.005,
+          "q95": 8.797,
+          "n_cal": 298
+        },
+        "mid_rul": {
+          "q90": 17.539,
+          "q95": 22.489,
+          "n_cal": 376
+        },
+        "high_rul": {
+          "q90": 26.155,
+          "q95": 34.91,
+          "n_cal": 1333
+        }
+      },
+      "empirical_evaluation": {
+        "coverage_90_pct": 75.91,
+        "coverage_95_pct": 88.17,
+        "mean_width_90_cycles": 35.49,
+        "mean_width_95_cycles": 44.69
+      }
+    },
+    "xgboost": {
+      "global_quantiles": {
+        "q90": 20.636,
+        "q95": 27.977
+      },
+      "regime_quantiles": {
+        "low_rul": {
+          "q90": 9.119,
+          "q95": 11.397,
+          "n_cal": 298
+        },
+        "mid_rul": {
+          "q90": 17.369,
+          "q95": 20.568,
+          "n_cal": 365
+        },
+        "high_rul": {
+          "q90": 24.56,
+          "q95": 31.761,
+          "n_cal": 1344
+        }
+      },
+      "empirical_evaluation": {
+        "coverage_90_pct": 81.53,
+        "coverage_95_pct": 88.85,
+        "mean_width_90_cycles": 34.68,
+        "mean_width_95_cycles": 42.27
+      }
+    }
+  }
+}

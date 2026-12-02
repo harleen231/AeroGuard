@@ -1,0 +1,275 @@
+{
+  "sample_count": 200,
+  "validation_engines": [
+    1,
+    5,
+    11,
+    13,
+    19,
+    23,
+    31,
+    32,
+    34,
+    40,
+    45,
+    46,
+    54,
+    71,
+    74,
+    77,
+    78,
+    81,
+    84,
+    91
+  ],
+  "xgboost": {
+    "base_value": 86.9895248413086,
+    "top_features": [
+      {
+        "feature": "sensor_3_mean",
+        "display_name": "T30 (30-Cycle Mean)",
+        "mean_abs_shap": 9.389846350848675,
+        "mean_signed_shap": -1.452369296848774
+      },
+      {
+        "feature": "sensor_2_mean",
+        "display_name": "T24 (30-Cycle Mean)",
+        "mean_abs_shap": 4.49987199857831,
+        "mean_signed_shap": 0.4801592819392681
+      },
+      {
+        "feature": "sensor_20_mean",
+        "display_name": "W31 (30-Cycle Mean)",
+        "mean_abs_shap": 3.289258271828294,
+        "mean_signed_shap": -0.2529593835771084
+      },
+      {
+        "feature": "sensor_11_last",
+        "display_name": "Ps30 (Latest)",
+        "mean_abs_shap": 2.854539814032614,
+        "mean_signed_shap": -0.4781689829006791
+      },
+      {
+        "feature": "sensor_9_last",
+        "display_name": "Nc (Latest)",
+        "mean_abs_shap": 2.429788145800121,
+        "mean_signed_shap": -0.8056060259742662
+      },
+      {
+        "feature": "sensor_14_std",
+        "display_name": "NRc (30-Cycle Std)",
+        "mean_abs_shap": 2.3994435733556747,
+        "mean_signed_shap": -0.3922620964050293
+      },
+      {
+        "feature": "sensor_8_std",
+        "display_name": "Nf (30-Cycle Std)",
+        "mean_abs_shap": 2.1677013227622957,
+        "mean_signed_shap": 0.08760627540759743
+      },
+      {
+        "feature": "sensor_11_std",
+        "display_name": "Ps30 (30-Cycle Std)",
+        "mean_abs_shap": 2.0918598826229573,
+        "mean_signed_shap": 0.15717203214764594
+      },
+      {
+        "feature": "sensor_9_mean",
+        "display_name": "Nc (30-Cycle Mean)",
+        "mean_abs_shap": 2.0804900409141553,
+        "mean_signed_shap": -0.249200623431243
+      },
+      {
+        "feature": "sensor_4_last",
+        "display_name": "T50 (Latest)",
+        "mean_abs_shap": 2.0477559194527566,
+        "mean_signed_shap": -0.30353739878162744
+      },
+      {
+        "feature": "sensor_17_mean",
+        "display_name": "htBleed (30-Cycle Mean)",
+        "mean_abs_shap": 1.853818382062018,
+        "mean_signed_shap": -0.20833823930472137
+      },
+      {
+        "feature": "sensor_9_std",
+        "display_name": "Nc (30-Cycle Std)",
+        "mean_abs_shap": 1.8374538417812436,
+        "mean_signed_shap": -0.2277352122683078
+      },
+      {
+        "feature": "sensor_14_mean",
+        "display_name": "NRc (30-Cycle Mean)",
+        "mean_abs_shap": 1.7207378255948425,
+        "mean_signed_shap": 0.1635592694953084
+      },
+      {
+        "feature": "sensor_12_last",
+        "display_name": "Phi (Latest)",
+        "mean_abs_shap": 1.6287757378816605,
+        "mean_signed_shap": -0.24374088782817124
+      },
+      {
+        "feature": "sensor_13_std",
+        "display_name": "NRf (30-Cycle Std)",
+        "mean_abs_shap": 1.4848952097445727,
+        "mean_signed_shap": 0.06970571316778659
+      },
+      {
+        "feature": "sensor_4_std",
+        "display_name": "T50 (30-Cycle Std)",
+        "mean_abs_shap": 1.4174764936044812,
+        "mean_signed_shap": 0.11824060950428247
+      },
+      {
+        "feature": "sensor_12_std",
+        "display_name": "Phi (30-Cycle Std)",
+        "mean_abs_shap": 1.3852663246681913,
+        "mean_signed_shap": -0.08946475211065262
+      },
+      {
+        "feature": "sensor_15_mean",
+        "display_name": "BPR (30-Cycle Mean)",
+        "mean_abs_shap": 1.0459900510683655,
+        "mean_signed_shap": -0.2712880230881274
+      },
+      {
+        "feature": "sensor_7_std",
+        "display_name": "P30 (30-Cycle Std)",
+        "mean_abs_shap": 0.9829056552797556,
+        "mean_signed_shap": 0.2634711980447173
+      },
+      {
+        "feature": "sensor_15_last",
+        "display_name": "BPR (Latest)",
+        "mean_abs_shap": 0.9440210248157382,
+        "mean_signed_shap": -0.16455644816160203
+      }
+    ]
+  },
+  "random_forest": {
+    "base_value": 86.97771571764991,
+    "top_features": [
+      {
+        "feature": "sensor_3_mean",
+        "display_name": "T30 (30-Cycle Mean)",
+        "mean_abs_shap": 18.430966678230185,
+        "mean_signed_shap": -3.4630918027906703
+      },
+      {
+        "feature": "sensor_11_last",
+        "display_name": "Ps30 (Latest)",
+        "mean_abs_shap": 4.616585554167428,
+        "mean_signed_shap": -1.4871901987422396
+      },
+      {
+        "feature": "sensor_9_last",
+        "display_name": "Nc (Latest)",
+        "mean_abs_shap": 4.269714040957396,
+        "mean_signed_shap": -1.1753318988064394
+      },
+      {
+        "feature": "sensor_2_mean",
+        "display_name": "T24 (30-Cycle Mean)",
+        "mean_abs_shap": 3.674395205203788,
+        "mean_signed_shap": 1.6043818458914452
+      },
+      {
+        "feature": "sensor_17_mean",
+        "display_name": "htBleed (30-Cycle Mean)",
+        "mean_abs_shap": 2.5192430343886945,
+        "mean_signed_shap": 0.21855212751740238
+      },
+      {
+        "feature": "sensor_8_std",
+        "display_name": "Nf (30-Cycle Std)",
+        "mean_abs_shap": 2.3483676287685906,
+        "mean_signed_shap": -0.07539753392974557
+      },
+      {
+        "feature": "sensor_9_mean",
+        "display_name": "Nc (30-Cycle Mean)",
+        "mean_abs_shap": 2.1422242732390817,
+        "mean_signed_shap": -0.15829502372373422
+      },
+      {
+        "feature": "sensor_11_std",
+        "display_name": "Ps30 (30-Cycle Std)",
+        "mean_abs_shap": 2.086712757613817,
+        "mean_signed_shap": 0.15547972532040166
+      },
+      {
+        "feature": "sensor_20_mean",
+        "display_name": "W31 (30-Cycle Mean)",
+        "mean_abs_shap": 1.617447778016048,
+        "mean_signed_shap": -0.026866653400946135
+      },
+      {
+        "feature": "sensor_14_std",
+        "display_name": "NRc (30-Cycle Std)",
+        "mean_abs_shap": 1.431094128773693,
+        "mean_signed_shap": -0.041033393814305034
+      },
+      {
+        "feature": "sensor_9_std",
+        "display_name": "Nc (30-Cycle Std)",
+        "mean_abs_shap": 1.3956922646381975,
+        "mean_signed_shap": -0.08891769472219507
+      },
+      {
+        "feature": "sensor_13_std",
+        "display_name": "NRf (30-Cycle Std)",
+        "mean_abs_shap": 1.3120419958675942,
+        "mean_signed_shap": 0.08726614961621838
+      },
+      {
+        "feature": "sensor_4_std",
+        "display_name": "T50 (30-Cycle Std)",
+        "mean_abs_shap": 1.1782402694890635,
+        "mean_signed_shap": 0.0932064077946834
+      },
+      {
+        "feature": "sensor_7_std",
+        "display_name": "P30 (30-Cycle Std)",
+        "mean_abs_shap": 1.1743029387010815,
+        "mean_signed_shap": -0.0533847091213726
+      },
+      {
+        "feature": "sensor_14_mean",
+        "display_name": "NRc (30-Cycle Mean)",
+        "mean_abs_shap": 1.159585014451962,
+        "mean_signed_shap": -0.026273203813948973
+      },
+      {
+        "feature": "sensor_12_std",
+        "display_name": "Phi (30-Cycle Std)",
+        "mean_abs_shap": 0.9273375279458865,
+        "mean_signed_shap": -0.11602445318009792
+      },
+      {
+        "feature": "sensor_11_mean",
+        "display_name": "Ps30 (30-Cycle Mean)",
+        "mean_abs_shap": 0.5923094178841477,
+        "mean_signed_shap": -0.0847818724220883
+      },
+      {
+        "feature": "sensor_13_mean",
+        "display_name": "NRf (30-Cycle Mean)",
+        "mean_abs_shap": 0.579267219775803,
+        "mean_signed_shap": -0.10706450652167651
+      },
+      {
+        "feature": "sensor_15_std",
+        "display_name": "BPR (30-Cycle Std)",
+        "mean_abs_shap": 0.5269571828674989,
+        "mean_signed_shap": 0.03620704344028516
+      },
+      {
+        "feature": "sensor_4_mean",
+        "display_name": "T50 (30-Cycle Mean)",
+        "mean_abs_shap": 0.5208662010720049,
+        "mean_signed_shap": -0.1837568073001279
+      }
+    ]
+  }
+}

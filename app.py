@@ -15,6 +15,9 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 import preprocessing as prep
+import explainability as xai
+import hyperparameter_tuning as hpt
+import uncertainty as unc
 from prediction import (
     get_predictor,
     STATUS_HEALTHY,
@@ -465,6 +468,17 @@ def get_cached_fleet_predictions(_predictor, _df, model_name: str = 'XGBoost'):
     return _predictor.get_fleet_predictions(_df, model_name=model_name)
 
 
+@st.cache_data
+def get_cached_global_shap(_predictor, _train_df, model_name: str = 'XGBoost', use_tuned: bool = False, max_samples: int = 100):
+    """Computes and caches global SHAP values strictly on held-out validation engines."""
+    val_engines = _predictor.feature_config.get('val_engines', []) if _predictor.feature_config else []
+    feature_names = _predictor.feature_config.get('feature_names', prep.FEATURE_NAMES) if _predictor.feature_config else prep.FEATURE_NAMES
+    val_df = _train_df[_train_df['engine_id'].isin(val_engines)].copy()
+    X_val = prep.extract_window_features(val_df, window_size=30)[feature_names]
+    model, canonical_name = _predictor.get_model(model_name, use_tuned=use_tuned)
+    return xai.compute_global_shap(model, X_val, feature_names=feature_names, max_samples=max_samples, random_seed=42), canonical_name
+
+
 # Initialize Predictor & Data
 try:
     predictor = load_cached_predictor()
@@ -840,6 +854,27 @@ if selected_page == "Prediction Simulator":
         )
         selected_model_name = "XGBoost" if "XGBoost" in model_select else "Random Forest"
 
+        conf_col, ver_col = st.columns(2)
+        with conf_col:
+            conf_choice = st.selectbox(
+                "Uncertainty Confidence Level",
+                ["90% Prediction Interval", "95% Prediction Interval"],
+                index=0,
+                help="Conformal prediction interval calibrated on held-out validation engines."
+            )
+            selected_conf = 0.95 if "95%" in conf_choice else 0.90
+        with ver_col:
+            if predictor.has_tuned_models():
+                ver_choice = st.selectbox(
+                    "Model Weights Version",
+                    ["Baseline Models", "Tuned Models (RandomizedSearchCV)"],
+                    index=0
+                )
+                use_tuned_models = ("Tuned" in ver_choice)
+            else:
+                use_tuned_models = False
+                st.caption("Model Version: Baseline (Run tuning in Model Performance to enable tuned weights)")
+
         predict_now = st.button("🚀 Calculate Remaining Useful Life", use_container_width=True)
 
         st.markdown("</div>", unsafe_allow_html=True)
@@ -853,7 +888,7 @@ if selected_page == "Prediction Simulator":
         """, unsafe_allow_html=True)
 
         if active_input_df is not None:
-            comp_res = predictor.compare_models(active_input_df)
+            comp_res = predictor.compare_models(active_input_df, use_tuned=use_tuned_models)
             rf_val = comp_res['random_forest']['predicted_rul']
             xgb_val = comp_res['xgboost']['predicted_rul']
             diff_val = comp_res['difference']
@@ -886,9 +921,15 @@ if selected_page == "Prediction Simulator":
         """, unsafe_allow_html=True)
 
         if active_input_df is not None:
-            prediction_res = predictor.predict_single(active_input_df, model_name=selected_model_name)
+            prediction_res = predictor.predict_single(
+                active_input_df,
+                model_name=selected_model_name,
+                confidence_level=selected_conf,
+                use_tuned=use_tuned_models
+            )
             pred_rul = prediction_res['predicted_rul']
             health_info = prediction_res['health_info']
+            unc_info = prediction_res['uncertainty']
             deviations = prediction_res['deviations']
             current_c = prediction_res['current_cycle']
 
@@ -960,6 +1001,71 @@ if selected_page == "Prediction Simulator":
                 <div style="font-size: 0.74rem; color: #334155; font-weight: 600;">ACTIVE INFERENCE</div>
                 <div style="font-size: 1.15rem; font-weight: 800; color: #202B2A;">{prediction_res['model_used']}</div>
                 """, unsafe_allow_html=True)
+
+            # Conformal RUL Uncertainty Estimation Section
+            st.markdown("<h4 style='font-size: 0.98rem; font-weight: 700; color: #0F172A; margin: 18px 0 8px 0;'>RUL Uncertainty Estimation (Conformal Prediction)</h4>", unsafe_allow_html=True)
+            u_c1, u_c2, u_c3 = st.columns(3)
+            with u_c1:
+                st.metric("Predicted RUL", f"{unc_info['predicted_rul']:.1f} cycles")
+            with u_c2:
+                st.metric(
+                    f"{unc_info['confidence_level']}% Prediction Interval",
+                    f"{unc_info['lower_bound']:.1f} – {unc_info['upper_bound']:.1f} cyc"
+                )
+            with u_c3:
+                st.metric("Uncertainty Range", f"{unc_info['uncertainty_range']:.1f} cycles")
+
+            # Plotly Uncertainty Interval Visualization
+            fig_unc = go.Figure()
+            fig_unc.add_vrect(x0=0, x1=10, fillcolor="rgba(220, 38, 38, 0.12)", line_width=0)
+            fig_unc.add_vrect(x0=10, x1=30, fillcolor="rgba(234, 88, 12, 0.12)", line_width=0)
+            fig_unc.add_vrect(x0=30, x1=75, fillcolor="rgba(217, 119, 6, 0.10)", line_width=0)
+            fig_unc.add_vrect(x0=75, x1=125, fillcolor="rgba(15, 118, 110, 0.10)", line_width=0)
+
+            fig_unc.add_trace(go.Scatter(
+                x=[unc_info['predicted_rul']],
+                y=["RUL Estimate"],
+                error_x=dict(
+                    type='data',
+                    symmetric=False,
+                    array=[unc_info['upper_bound'] - unc_info['predicted_rul']],
+                    arrayminus=[unc_info['predicted_rul'] - unc_info['lower_bound']],
+                    color='#0F766E',
+                    thickness=4,
+                    width=10
+                ),
+                mode='markers+text',
+                marker=dict(size=14, color='#0F172A', symbol='diamond'),
+                text=[f"{unc_info['predicted_rul']:.1f} cyc"],
+                textposition='top center',
+                hovertemplate=(
+                    f"Predicted RUL: {unc_info['predicted_rul']:.1f} cycles<br>"
+                    f"Lower Bound: {unc_info['lower_bound']:.1f} cycles<br>"
+                    f"Upper Bound: {unc_info['upper_bound']:.1f} cycles<br>"
+                    f"Range: {unc_info['uncertainty_range']:.1f} cycles<extra></extra>"
+                )
+            ))
+            fig_unc.update_layout(
+                template="plotly_white",
+                font=dict(color="#0F172A"),
+                height=135,
+                margin=dict(t=15, b=25, l=15, r=15),
+                xaxis=dict(range=[0, 127], title="Remaining Useful Life Bounds (0–125 Cycles)", gridcolor="#E2E8F0"),
+                yaxis=dict(showticklabels=False),
+                showlegend=False,
+                paper_bgcolor="#FFFFFF",
+                plot_bgcolor="#FFFFFF"
+            )
+            st.plotly_chart(fig_unc, use_container_width=True)
+
+            st.markdown(f"""
+            <div style="background-color: #F8FAFC; border: 1px solid #CBD5E1; border-left: 4px solid #0F766E; border-radius: 6px; padding: 10px 14px; font-size: 0.82rem; color: #0F172A; margin-bottom: 10px;">
+                <b>Confidence Interpretation ({unc_info['uncertainty_level']}):</b> {unc_info['interpretation']}<br>
+                <span style="color: #334155; font-size: 0.78rem;">
+                    Note: Prediction intervals reflect statistical uncertainty estimated via Split Conformal Prediction on held-out calibration engines—not a probability or guarantee of actual engine failure time.
+                </span>
+            </div>
+            """, unsafe_allow_html=True)
 
             # Sensor Deviation Analysis vs Baseline
             st.markdown("<h4 style='font-size: 0.98rem; font-weight: 700; color: #0F172A; margin: 18px 0 6px 0;'>Sensor Deviation vs Healthy Baseline Reference</h4>", unsafe_allow_html=True)
@@ -1451,6 +1557,109 @@ elif selected_page == "Engine Diagnostics":
 
         st.markdown("</div>", unsafe_allow_html=True)
 
+        # ---------------------------------------------------------------------
+        # EXPLAINABLE AI – SHAP ANALYSIS
+        # ---------------------------------------------------------------------
+        st.markdown("""
+        <div class="ag-card">
+            <div class="ag-card-header">
+                <span>🔍 Explainable AI – SHAP Analysis</span>
+                <span class="ag-card-header-tag">XAI</span>
+            </div>
+        """, unsafe_allow_html=True)
+
+        if not xai.SHAP_AVAILABLE:
+            st.warning("The 'shap' library is not installed. Run `pip install shap` to enable SHAP Explainable AI.")
+        else:
+            xai_c1, xai_c2 = st.columns([1.2, 1.0])
+            with xai_c1:
+                shap_model_choice = st.selectbox(
+                    "Select Model to Explain",
+                    ["XGBoost Regressor", "Random Forest Regressor"],
+                    index=0,
+                    key="shap_model_select"
+                )
+            with xai_c2:
+                if predictor.has_tuned_models():
+                    shap_ver = st.selectbox(
+                        "Model Version",
+                        ["Baseline", "Tuned (RandomizedSearchCV)"],
+                        index=0,
+                        key="shap_ver_select"
+                    )
+                    shap_use_tuned = ("Tuned" in shap_ver)
+                else:
+                    shap_use_tuned = False
+                    st.caption("Explaining Baseline model weights.")
+
+            shap_model_key = "XGBoost" if "XGBoost" in shap_model_choice else "Random Forest"
+            active_xai_model, active_xai_name = predictor.get_model(shap_model_key, use_tuned=shap_use_tuned)
+            feature_names = predictor.feature_config.get('feature_names', prep.FEATURE_NAMES) if predictor.feature_config else prep.FEATURE_NAMES
+
+            # Local SHAP Explanation for the selected engine
+            X_engine_single = prep.extract_single_engine_window(last_30, window_size=30)[feature_names]
+            local_shap_res = xai.compute_local_shap(active_xai_model, X_engine_single, feature_names=feature_names)
+
+            xai_tab_local, xai_tab_global = st.tabs([
+                f"🎯 Local Explanation (Turbofan #{selected_diag_engine})",
+                "🌐 Global SHAP Importance & Summary (Validation Engines)"
+            ])
+
+            with xai_tab_local:
+                st.markdown(
+                    f"<p style='font-size: 0.85rem; color: #1E293B;'>"
+                    f"Explaining how each of the 87 engineered features moves <b>{active_xai_name}</b> from the baseline expected RUL "
+                    f"(<b>{local_shap_res['base_value']:.1f} cycles</b>) to the predicted RUL for Turbofan #{selected_diag_engine} "
+                    f"(<b>{local_shap_res['predicted_rul']:.1f} cycles</b>). Green bars <b>increase</b> predicted RUL; red bars <b>decrease</b> predicted RUL.</p>",
+                    unsafe_allow_html=True
+                )
+
+                fig_waterfall = xai.plot_local_shap_waterfall(local_shap_res, active_xai_name, top_n=10)
+                st.plotly_chart(fig_waterfall, use_container_width=True)
+
+                top10_local = local_shap_res['contributions'].head(10).copy()
+                top10_display = pd.DataFrame({
+                    'Engineered Feature': top10_local['display_name'],
+                    'Canonical Name': top10_local['feature'],
+                    'Measured Value': top10_local['feature_value'].round(3),
+                    'SHAP Impact (Cycles)': top10_local['shap_value'].map(lambda v: f"{v:+.2f}"),
+                    'Effect on RUL': top10_local['direction']
+                })
+                st.dataframe(top10_display, use_container_width=True, hide_index=True)
+
+            with xai_tab_global:
+                st.markdown(
+                    f"<p style='font-size: 0.85rem; color: #1E293B;'>"
+                    f"Global SHAP explanations computed on held-out validation engines (zero test-set leakage) for <b>{active_xai_name}</b>.</p>",
+                    unsafe_allow_html=True
+                )
+                with st.spinner(f"Computing global SHAP values for {active_xai_name}..."):
+                    global_shap_res, _ = get_cached_global_shap(
+                        predictor, train_df, model_name=shap_model_key, use_tuned=shap_use_tuned, max_samples=100
+                    )
+
+                g_col1, g_col2 = st.columns(2)
+                with g_col1:
+                    fig_gbar = xai.plot_global_shap_bar(global_shap_res['global_importance'], active_xai_name, top_n=12)
+                    st.plotly_chart(fig_gbar, use_container_width=True)
+                with g_col2:
+                    fig_beeswarm = xai.plot_shap_summary_beeswarm(
+                        global_shap_res['shap_values'],
+                        global_shap_res['X_eval'],
+                        feature_names,
+                        active_xai_name,
+                        top_n=12
+                    )
+                    st.plotly_chart(fig_beeswarm, use_container_width=True)
+
+                st.caption(
+                    f"Computed across n={global_shap_res['sample_count']} validation samples. "
+                    "Red dots represent high feature values; blue dots represent low feature values. "
+                    "Points right of zero increase predicted RUL; points left of zero decrease predicted RUL."
+                )
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
 
 # -----------------------------------------------------------------------------
 # PAGE 4: MAINTENANCE CENTER
@@ -1770,6 +1979,183 @@ elif selected_page == "Model Performance":
         st.dataframe(pd.DataFrame(test_records), use_container_width=True, hide_index=True)
         st.caption("Calculated against ground-truth RUL_FD001.txt for the final observed operational cycle of each of the 100 test engines.")
         st.markdown("</div>", unsafe_allow_html=True)
+
+        # ---------------------------------------------------------------------
+        # AUTOMATED HYPERPARAMETER TUNING (RandomizedSearchCV)
+        # ---------------------------------------------------------------------
+        st.markdown("""
+        <div class="ag-card">
+            <div class="ag-card-header">
+                <span>⚙ Automated Hyperparameter Tuning (RandomizedSearchCV)</span>
+                <span class="ag-card-header-tag">Optimization</span>
+            </div>
+        """, unsafe_allow_html=True)
+
+        st.markdown("""
+        <p style='font-size: 0.85rem; color: #1E293B;'>
+            Executes <b>RandomizedSearchCV</b> with engine-grouped <b>GroupKFold</b> cross-validation exclusively on the 80 training engines 
+            (scoring: negative MAE). Neither the 20 held-out validation engines nor the 100 official NASA test engines are used during search.
+        </p>
+        """, unsafe_allow_html=True)
+
+        tune_c1, tune_c2, tune_c3 = st.columns([1, 1, 1.2])
+        with tune_c1:
+            n_iter_choice = st.slider("Search Iterations (n_iter)", min_value=6, max_value=24, value=8, step=2)
+        with tune_c2:
+            cv_folds_choice = st.selectbox("Engine-Grouped CV Folds", options=[3, 4, 5], index=0)
+        with tune_c3:
+            st.markdown("<div style='margin-top: 24px;'></div>", unsafe_allow_html=True)
+            run_tune_btn = st.button("🚀 Run Hyperparameter Tuning", type="primary", use_container_width=True)
+
+        if run_tune_btn:
+            prog_bar = st.progress(0.0, text="Initializing hyperparameter tuning...")
+            status_box = st.empty()
+
+            def _ui_progress(msg: str, pct: float):
+                prog_bar.progress(min(1.0, max(0.0, pct)), text=msg)
+                status_box.caption(msg)
+
+            try:
+                hpt.run_hyperparameter_tuning(
+                    data_dir='data',
+                    models_dir='models',
+                    n_iter=n_iter_choice,
+                    cv_folds=cv_folds_choice,
+                    progress_callback=_ui_progress
+                )
+                # Recalibrate conformal uncertainty for tuned models as well
+                unc.calibrate_conformal_uncertainty(data_dir='data', models_dir='models', use_tuned=False)
+                st.cache_resource.clear()
+                st.cache_data.clear()
+                st.success("Hyperparameter tuning completed and saved to models/!")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Hyperparameter tuning failed: {e}")
+
+        tuning_res = hpt.load_tuning_results('models')
+        if tuning_res is not None:
+            rf_t = tuning_res['random_forest']
+            xgb_t = tuning_res['xgboost']
+            rf_t_val = rf_t['validation_all_cycles']
+            xgb_t_val = xgb_t['validation_all_cycles']
+
+            bp_c1, bp_c2 = st.columns(2)
+            with bp_c1:
+                st.markdown(f"""
+                <div style="background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 14px; margin-bottom: 12px;">
+                    <div style="font-size: 0.88rem; font-weight: 700; color: #0F172A;">Random Forest Best Parameters</div>
+                    <div style="font-size: 0.78rem; color: #0F766E; font-weight: 700; margin: 4px 0;">Best CV MAE: {rf_t['best_cv_mae']:.3f} cycles (Time: {rf_t['tuning_time_seconds']}s)</div>
+                    <div style="font-size: 0.78rem; color: #1E293B;"><code>{rf_t['best_params']}</code></div>
+                </div>
+                """, unsafe_allow_html=True)
+            with bp_c2:
+                st.markdown(f"""
+                <div style="background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 14px; margin-bottom: 12px;">
+                    <div style="font-size: 0.88rem; font-weight: 700; color: #0F172A;">XGBoost Best Parameters</div>
+                    <div style="font-size: 0.78rem; color: #0F766E; font-weight: 700; margin: 4px 0;">Best CV MAE: {xgb_t['best_cv_mae']:.3f} cycles (Time: {xgb_t['tuning_time_seconds']}s)</div>
+                    <div style="font-size: 0.78rem; color: #1E293B;"><code>{xgb_t['best_params']}</code></div>
+                </div>
+                """, unsafe_allow_html=True)
+
+            comp_rows = [
+                {
+                    'Model': 'Random Forest',
+                    'Version': 'Baseline',
+                    'MAE (cyc)': round(rf_all.get('mae', 0), 3),
+                    'RMSE (cyc)': round(rf_all.get('rmse', 0), 3),
+                    'R²': round(rf_all.get('r2', 0), 4),
+                    'Median AE': round(rf_all.get('median_ae', 0), 3),
+                    'NASA Score': round(rf_all.get('nasa_score', 0), 1)
+                },
+                {
+                    'Model': 'Random Forest',
+                    'Version': 'Tuned',
+                    'MAE (cyc)': round(rf_t_val.get('mae', 0), 3),
+                    'RMSE (cyc)': round(rf_t_val.get('rmse', 0), 3),
+                    'R²': round(rf_t_val.get('r2', 0), 4),
+                    'Median AE': round(rf_t_val.get('median_ae', 0), 3),
+                    'NASA Score': round(rf_t_val.get('nasa_score', 0), 1)
+                },
+                {
+                    'Model': 'XGBoost',
+                    'Version': 'Baseline',
+                    'MAE (cyc)': round(xgb_all.get('mae', 0), 3),
+                    'RMSE (cyc)': round(xgb_all.get('rmse', 0), 3),
+                    'R²': round(xgb_all.get('r2', 0), 4),
+                    'Median AE': round(xgb_all.get('median_ae', 0), 3),
+                    'NASA Score': round(xgb_all.get('nasa_score', 0), 1)
+                },
+                {
+                    'Model': 'XGBoost',
+                    'Version': 'Tuned',
+                    'MAE (cyc)': round(xgb_t_val.get('mae', 0), 3),
+                    'RMSE (cyc)': round(xgb_t_val.get('rmse', 0), 3),
+                    'R²': round(xgb_t_val.get('r2', 0), 4),
+                    'Median AE': round(xgb_t_val.get('median_ae', 0), 3),
+                    'NASA Score': round(xgb_t_val.get('nasa_score', 0), 1)
+                }
+            ]
+            comp_df = pd.DataFrame(comp_rows)
+            st.dataframe(comp_df, use_container_width=True, hide_index=True)
+
+            fig_tune = px.bar(
+                comp_df,
+                x='Model',
+                y='MAE (cyc)',
+                color='Version',
+                barmode='group',
+                color_discrete_map={'Baseline': '#64748B', 'Tuned': '#0F766E'},
+                title="Baseline vs Tuned Validation MAE (Lower is Better)"
+            )
+            fig_tune.update_layout(
+                template="plotly_white",
+                font=dict(color="#0F172A"),
+                height=260,
+                margin=dict(t=40, b=15, l=15, r=15),
+                paper_bgcolor="#FFFFFF",
+                plot_bgcolor="#FFFFFF",
+                yaxis=dict(gridcolor="#F1F5F9")
+            )
+            st.plotly_chart(fig_tune, use_container_width=True)
+        else:
+            st.info("No saved tuning results found yet. Click 'Run Hyperparameter Tuning' above to optimize both models.")
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # ---------------------------------------------------------------------
+        # CONFORMAL UNCERTAINTY CALIBRATION SUMMARY
+        # ---------------------------------------------------------------------
+        cal_data = predictor.uncertainty_calibration
+        if cal_data is not None:
+            st.markdown("""
+            <div class="ag-card">
+                <div class="ag-card-header">
+                    <span>📐 RUL Uncertainty Calibration (Split Conformal Prediction)</span>
+                    <span class="ag-card-header-tag">Uncertainty</span>
+                </div>
+            """, unsafe_allow_html=True)
+            st.markdown(f"""
+            <p style='font-size: 0.84rem; color: #1E293B;'>
+                Calibrated on <b>{len(cal_data.get('calibration_engines', []))} held-out calibration engines</b> 
+                ({cal_data.get('calibration_samples', 0):,} cycles) and verified on <b>{len(cal_data.get('coverage_eval_engines', []))} separate unseen evaluation engines</b> 
+                ({cal_data.get('coverage_eval_samples', 0):,} cycles). Official NASA test data was NOT used for calibration.
+            </p>
+            """, unsafe_allow_html=True)
+            cal_rows = []
+            for m_key, m_label in [('xgboost', 'XGBoost'), ('random_forest', 'Random Forest')]:
+                m_info = cal_data['models'].get(m_key, {})
+                emp = m_info.get('empirical_evaluation', {})
+                glob = m_info.get('global_quantiles', {})
+                cal_rows.append({
+                    'Model': m_label,
+                    'Global q90 (±cyc)': glob.get('q90', 0),
+                    'Global q95 (±cyc)': glob.get('q95', 0),
+                    'Eval Coverage (90%)': f"{emp.get('coverage_90_pct', 0):.1f}%",
+                    'Eval Coverage (95%)': f"{emp.get('coverage_95_pct', 0):.1f}%",
+                    'Mean Width (90%)': f"{emp.get('mean_width_90_cycles', 0):.1f} cyc"
+                })
+            st.dataframe(pd.DataFrame(cal_rows), use_container_width=True, hide_index=True)
+            st.markdown("</div>", unsafe_allow_html=True)
 
     else:
         st.warning("Model metrics file 'models/model_metrics.json' is not available.")

@@ -13,6 +13,7 @@ import pandas as pd
 import joblib
 
 import preprocessing as prep
+import uncertainty as unc
 
 MODELS_DIR = Path('models')
 DATA_DIR = Path('data')
@@ -110,15 +111,20 @@ class AeroGuardPredictor:
         self.models_dir = Path(models_dir)
         self.rf_model = None
         self.xgb_model = None
+        self.rf_tuned_model = None
+        self.xgb_tuned_model = None
         self.metrics = None
         self.feature_config = None
+        self.uncertainty_calibration = None
         self.healthy_baselines = {}
         self.load_artifacts()
 
     def load_artifacts(self):
-        """Loads models, feature configurations, and baseline statistics."""
+        """Loads models, feature configurations, uncertainty calibration, and baseline statistics."""
         rf_path = self.models_dir / 'random_forest.pkl'
         xgb_path = self.models_dir / 'xgboost.pkl'
+        rf_tuned_path = self.models_dir / 'random_forest_tuned.pkl'
+        xgb_tuned_path = self.models_dir / 'xgboost_tuned.pkl'
         metrics_path = self.models_dir / 'model_metrics.json'
         config_path = self.models_dir / 'feature_config.json'
 
@@ -131,6 +137,11 @@ class AeroGuardPredictor:
         self.rf_model = joblib.load(rf_path)
         self.xgb_model = joblib.load(xgb_path)
 
+        if rf_tuned_path.exists():
+            self.rf_tuned_model = joblib.load(rf_tuned_path)
+        if xgb_tuned_path.exists():
+            self.xgb_tuned_model = joblib.load(xgb_tuned_path)
+
         if metrics_path.exists():
             with open(metrics_path, 'r') as f:
                 self.metrics = json.load(f)
@@ -140,11 +151,21 @@ class AeroGuardPredictor:
                 self.feature_config = json.load(f)
                 self.healthy_baselines = self.feature_config.get('healthy_baselines', {})
 
-    def get_model(self, model_name: str):
-        """Returns the requested model instance."""
+        self.uncertainty_calibration = unc.load_uncertainty_calibration(str(self.models_dir))
+
+    def has_tuned_models(self) -> bool:
+        """Returns True if tuned model artifacts are loaded."""
+        return self.rf_tuned_model is not None and self.xgb_tuned_model is not None
+
+    def get_model(self, model_name: str, use_tuned: bool = False):
+        """Returns the requested model instance (baseline or tuned)."""
         name_clean = model_name.lower().replace(' ', '').replace('_', '')
         if 'xgb' in name_clean:
+            if use_tuned and self.xgb_tuned_model is not None:
+                return self.xgb_tuned_model, 'XGBoost (Tuned)'
             return self.xgb_model, 'XGBoost'
+        if use_tuned and self.rf_tuned_model is not None:
+            return self.rf_tuned_model, 'Random Forest (Tuned)'
         return self.rf_model, 'Random Forest'
 
     @staticmethod
@@ -255,15 +276,18 @@ class AeroGuardPredictor:
     def predict_single(
         self,
         df_30_cycles: pd.DataFrame,
-        model_name: str = 'XGBoost'
+        model_name: str = 'XGBoost',
+        confidence_level: float = 0.90,
+        use_tuned: bool = False
     ) -> Dict[str, Any]:
         """
         Performs end-to-end inference for a single 30-cycle operational sequence:
         1. Validates input
         2. Computes 87 canonical sliding-window features
-        3. Predicts Remaining Useful Life (RUL)
-        4. Classifies health status
-        5. Performs sensor deviation analysis against healthy baseline
+        3. Predicts Remaining Useful Life (RUL) clipped to [0, 125]
+        4. Computes conformal uncertainty interval (90% or 95%)
+        5. Classifies health status
+        6. Performs sensor deviation analysis against healthy baseline
         """
         valid, msg, clean_df = self.validate_input_sequence(df_30_cycles, min_cycles=30)
         if not valid:
@@ -273,9 +297,17 @@ class AeroGuardPredictor:
         features = prep.extract_single_engine_window(clean_df, window_size=30)
 
         # Load selected model
-        model, canonical_name = self.get_model(model_name)
-        pred_rul = float(model.predict(features)[0])
-        pred_rul = max(0.0, pred_rul)
+        model, canonical_name = self.get_model(model_name, use_tuned=use_tuned)
+        pred_rul = float(np.clip(model.predict(features)[0], 0.0, 125.0))
+
+        # Conformal prediction uncertainty interval
+        uncertainty_info = unc.compute_prediction_interval(
+            predicted_rul=pred_rul,
+            model_name=canonical_name,
+            confidence_level=confidence_level,
+            calibration_data=self.uncertainty_calibration,
+            rul_cap=125.0
+        )
 
         # Health classification
         health_info = self.classify_health(pred_rul)
@@ -290,6 +322,7 @@ class AeroGuardPredictor:
             'predicted_rul': round(pred_rul, 1),
             'model_used': canonical_name,
             'health_info': health_info,
+            'uncertainty': uncertainty_info,
             'current_cycle': current_cycle,
             'deviations': deviations,
             'features': features
@@ -367,19 +400,26 @@ class AeroGuardPredictor:
         self,
         param_dict: Dict[str, float],
         base_sequence: Optional[pd.DataFrame] = None,
-        model_name: str = 'XGBoost'
+        model_name: str = 'XGBoost',
+        confidence_level: float = 0.90,
+        use_tuned: bool = False
     ) -> Dict[str, Any]:
         """
-        Generates RUL prediction, health diagnosis, and deviation analysis directly
-        from user-entered parameter values (settings and 21 sensors).
+        Generates RUL prediction, uncertainty interval, health diagnosis, and deviation analysis
+        directly from user-entered parameter values (settings and 21 sensors).
         """
         window_df = self.build_window_from_parameters(param_dict, base_sequence=base_sequence)
-        res = self.predict_single(window_df, model_name=model_name)
+        res = self.predict_single(
+            window_df,
+            model_name=model_name,
+            confidence_level=confidence_level,
+            use_tuned=use_tuned
+        )
         res['input_window'] = window_df
         res['user_parameters'] = param_dict
         return res
 
-    def compare_models(self, df_30_cycles: pd.DataFrame) -> Dict[str, Any]:
+    def compare_models(self, df_30_cycles: pd.DataFrame, use_tuned: bool = False) -> Dict[str, Any]:
         """
         Runs both Random Forest and XGBoost on the identical 30-cycle feature vector
         to provide a direct, transparent model comparison.
@@ -390,8 +430,10 @@ class AeroGuardPredictor:
 
         features = prep.extract_single_engine_window(clean_df, window_size=30)
 
-        rf_pred = max(0.0, float(self.rf_model.predict(features)[0]))
-        xgb_pred = max(0.0, float(self.xgb_model.predict(features)[0]))
+        rf_m, _ = self.get_model('Random Forest', use_tuned=use_tuned)
+        xgb_m, _ = self.get_model('XGBoost', use_tuned=use_tuned)
+        rf_pred = float(np.clip(rf_m.predict(features)[0], 0.0, 125.0))
+        xgb_pred = float(np.clip(xgb_m.predict(features)[0], 0.0, 125.0))
 
         diff = xgb_pred - rf_pred
         abs_diff = abs(diff)

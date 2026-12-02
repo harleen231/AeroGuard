@@ -1,0 +1,123 @@
+{
+  "search_config": {
+    "method": "RandomizedSearchCV",
+    "cv_strategy": "GroupKFold (n_splits=3, grouped by engine_id)",
+    "scoring": "neg_mean_absolute_error",
+    "n_iter": 8,
+    "random_seed": 42,
+    "train_engine_count": 80,
+    "val_engine_count": 20,
+    "test_used_for_tuning": false
+  },
+  "random_forest": {
+    "best_params": {
+      "n_estimators": 60,
+      "min_samples_split": 2,
+      "min_samples_leaf": 6,
+      "max_features": 0.2,
+      "max_depth": 20
+    },
+    "best_cv_mae": 13.384221688669493,
+    "tuning_time_seconds": 108.54,
+    "validation_all_cycles": {
+      "mae": 10.761801933272746,
+      "rmse": 14.874836521368909,
+      "r2": 0.8728529751591493,
+      "median_ae": 7.311687488673751,
+      "nasa_score": 19287.997105526883,
+      "sample_count": 4070
+    },
+    "validation_final_cycle": {
+      "mae": 2.82422704831276,
+      "rmse": 3.0213516908998836,
+      "r2": 0.0,
+      "median_ae": 2.709227204990473,
+      "nasa_score": 6.6845180436389455,
+      "sample_count": 20
+    },
+    "official_test_final_cycle": {
+      "mae": 11.754181264243822,
+      "rmse": 16.393928783733198,
+      "r2": 0.8326381840555862,
+      "median_ae": 7.861412908055961,
+      "nasa_score": 672.200768676374,
+      "sample_count": 100
+    }
+  },
+  "xgboost": {
+    "best_params": {
+      "subsample": 0.8,
+      "reg_lambda": 1.0,
+      "reg_alpha": 1.0,
+      "n_estimators": 200,
+      "min_child_weight": 3,
+      "max_depth": 5,
+      "learning_rate": 0.03,
+      "colsample_bytree": 0.75
+    },
+    "best_cv_mae": 12.837646484375,
+    "tuning_time_seconds": 66.29,
+    "validation_all_cycles": {
+      "mae": 10.584684371948242,
+      "rmse": 14.560068130493164,
+      "r2": 0.8781772255897522,
+      "median_ae": 7.325366973876953,
+      "nasa_score": 18360.23439832383,
+      "sample_count": 4070
+    },
+    "validation_final_cycle": {
+      "mae": 4.536328315734863,
+      "rmse": 4.841250419616699,
+      "r2": 0.0,
+      "median_ae": 4.306683540344238,
+      "nasa_score": 11.95862848541277,
+      "sample_count": 20
+    },
+    "official_test_final_cycle": {
+      "mae": 11.225354194641113,
+      "rmse": 15.350403785705566,
+      "r2": 0.8532662987709045,
+      "median_ae": 6.575222015380859,
+      "nasa_score": 462.8801435577001,
+      "sample_count": 100
+    }
+  },
+  "baseline_comparison": {
+    "validation_all_cycles": {
+      "random_forest": {
+        "mae": 11.565565836957004,
+        "rmse": 16.5955760942709,
+        "r2": 0.8417344229495901,
+        "median_ae": 7.388565579689036,
+        "nasa_score": 30669.4900183238,
+        "sample_count": 4070
+      },
+      "xgboost": {
+        "mae": 10.705482482910156,
+        "rmse": 14.776371955871582,
+        "r2": 0.8745307326316833,
+        "median_ae": 7.413509368896484,
+        "nasa_score": 18808.46974907649,
+        "sample_count": 4070
+      }
+    },
+    "official_test_final_cycle": {
+      "random_forest": {
+        "mae": 12.74839177842474,
+        "rmse": 17.399719686899626,
+        "r2": 0.8114724625894213,
+        "median_ae": 9.058206389924614,
+        "nasa_score": 764.4316625328162,
+        "sample_count": 100
+      },
+      "xgboost": {
+        "mae": 11.368294715881348,
+        "rmse": 15.762073516845703,
+        "r2": 0.84529048204422,
+        "median_ae": 7.619190216064453,
+        "nasa_score": 502.5115268934163,
+        "sample_count": 100
+      }
+    }
+  }
+}

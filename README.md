@@ -19,15 +19,23 @@ AeroGuard/
 │   └── README.md                        # Dataset documentation & column schema
 │
 ├── models/
-│   ├── random_forest.pkl                # Trained Scikit-learn RandomForestRegressor
-│   ├── xgboost.pkl                      # Trained XGBoost Regressor (Primary candidate)
-│   ├── model_metrics.json               # Real empirical validation & test metrics
+│   ├── random_forest.pkl                # Baseline Scikit-learn RandomForestRegressor
+│   ├── xgboost.pkl                      # Baseline XGBoost Regressor
+│   ├── random_forest_tuned.pkl          # Tuned Random Forest (RandomizedSearchCV)
+│   ├── xgboost_tuned.pkl                # Tuned XGBoost (RandomizedSearchCV)
+│   ├── model_metrics.json               # Baseline validation & official test metrics
+│   ├── tuning_results.json              # Hyperparameter search & baseline-vs-tuned metrics
+│   ├── uncertainty_calibration.json     # Split Conformal Prediction quantiles & coverage
+│   ├── shap_global_summary.json         # Precomputed global SHAP importance summary
 │   └── feature_config.json              # Canonical 87-feature schema & baseline statistics
 │
 ├── app.py                               # Complete Streamlit UI & interactive dashboards
 ├── preprocessing.py                     # Data loading, RUL capping, & 87-feature engineering
-├── train.py                             # Engine-grouped training pipeline & metric evaluation
-├── prediction.py                        # Real-time inference engine, health classification & deviation analysis
+├── train.py                             # Engine-grouped baseline training & evaluation
+├── hyperparameter_tuning.py             # Automated RandomizedSearchCV with GroupKFold
+├── explainability.py                    # SHAP global & local Explainable AI module
+├── uncertainty.py                       # Split Conformal Prediction RUL intervals
+├── prediction.py                        # Real-time inference, intervals, & deviation analysis
 ├── requirements.txt                     # Python package dependencies
 └── README.md                            # Comprehensive project documentation
 ```
@@ -57,6 +65,29 @@ Plus:
 ### Piecewise Linear RUL Target & Capping
 In the early life of an aircraft engine, health remains nominal and degradation is negligible. Following aviation maintenance literature, training RUL is capped at **125 cycles**:
 $$\text{RUL}_{\text{target}} = \min(\text{Max Cycle} - \text{Current Cycle}, 125)$$
+
+### Explainable AI – SHAP (`explainability.py`)
+AeroGuard uses **SHapley Additive exPlanations (`shap.TreeExplainer`)** for both Random Forest and XGBoost on the exact 87 engineered features:
+- **Global Feature Importance Bar Chart**: Ranks features by mean absolute SHAP value across held-out validation samples (in cycles of RUL impact).
+- **SHAP Summary Beeswarm Plot**: Displays both the direction of impact (x-axis: right of 0 increases RUL, left of 0 decreases RUL) and feature value magnitude (color: blue = low, red = high).
+- **Local Waterfall Explanation**: Decomposes an individual engine's predicted RUL starting from the baseline expected value, showing how the top 10 features push the prediction higher or lower.
+
+### Automated Hyperparameter Tuning (`hyperparameter_tuning.py`)
+- Uses `RandomizedSearchCV` with `GroupKFold` cross-validation grouped by `engine_id` exclusively on the **80 training engines** (scoring: `neg_mean_absolute_error`, `random_state=42`).
+- Neither the 20 held-out validation engines nor the 100 official NASA test engines are ever used during hyperparameter search.
+- **Random Forest Search Space**: `n_estimators`, `max_depth`, `min_samples_split`, `min_samples_leaf`, `max_features`.
+- **XGBoost Search Space**: `n_estimators`, `max_depth`, `learning_rate`, `subsample`, `colsample_bytree`, `min_child_weight`, `reg_alpha`, `reg_lambda`.
+- Tuned models are saved to `models/random_forest_tuned.pkl` and `models/xgboost_tuned.pkl`, and compared against baselines in `models/tuning_results.json`.
+
+### RUL Uncertainty Estimation (`uncertainty.py`)
+- Uses **Split Conformal Prediction** (regime-aware across Low `[0, 30]`, Mid `(30, 75]`, and High `(75, 125]` predicted RUL) to produce **90%** and **95%** prediction intervals around point RUL estimates.
+- **Zero-Leakage Calibration Split**: The 20 held-out validation engines (unseen during training) are split by `engine_id` into **10 calibration engines** (for finite-sample conformal residual quantiles) and **10 evaluation engines** (for out-of-sample empirical coverage verification). The official NASA test set is never used for calibration.
+- All outputs are bounded within `[0, 125]` cycles with `lower_bound <= predicted_rul <= upper_bound`.
+- **Interpretation**: Prediction intervals reflect statistical uncertainty in the RUL estimate based on calibration residuals—**not** a probability or guarantee of actual engine failure time. Narrow intervals indicate relatively lower estimation uncertainty; wide intervals indicate higher estimation uncertainty.
+
+### Actual NASA Data vs. Simulated Inputs
+- **Actual NASA C-MAPSS FD001 Data**: Used for all model training, hyperparameter tuning, SHAP global/local analysis, conformal uncertainty calibration, Fleet Monitoring, Engine Diagnostics, Maintenance Center, and Mode 2/Mode 3 of the Prediction Simulator.
+- **Simulated Inputs**: Only **Mode 1 (Manual Parameter Entry)** in the Prediction Simulator synthesizes a 30-cycle window around user-adjusted sensor values using empirical operating templates.
 
 ---
 
@@ -126,17 +157,31 @@ Models are trained on **80 engines** and evaluated on **20 held-out validation e
 pip install -r requirements.txt
 ```
 
-### Step 2: Train Machine Learning Models
+### Step 2: Train Baseline Models
 ```bash
 python train.py
 ```
 *Note: Model training is executed as a separate step. Models and metrics are saved to `models/` and are not retrained every time the application starts.*
 
-### Step 3: Launch the AeroGuard Web Application
+### Step 3: Run Hyperparameter Tuning & Uncertainty Calibration (Optional CLI)
+```bash
+python hyperparameter_tuning.py
+python uncertainty.py
+```
+*You can also trigger hyperparameter tuning interactively from the **Model Performance** page inside the Streamlit dashboard.*
+
+### Step 4: Launch the AeroGuard Web Application
 ```bash
 streamlit run app.py
 ```
 Open your browser to the local URL (typically `http://localhost:8501`).
+
+---
+
+## 6. Limitations
+- **Single Operating Regime (FD001)**: Models are trained on sea-level, single-fault-mode C-MAPSS FD001 data and do not generalize directly to multi-altitude/multi-fault datasets (`FD002`–`FD004`) without regime normalization.
+- **Finite Calibration Sample**: Split conformal calibration uses 10 held-out engines (with 10 separate engines for coverage verification), so empirical coverage can vary slightly across unseen engine cohorts.
+- **TreeExplainer Runtime**: Computing global SHAP values for deep Random Forest ensembles on CPU is slower than XGBoost; results are cached in Streamlit (`max_samples=100`) and summarized in `models/shap_global_summary.json`.
 
 ---
 
