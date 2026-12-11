@@ -9,6 +9,7 @@ import io
 from pathlib import Path
 import numpy as np
 import pandas as pd
+import requests
 import streamlit as st
 import plotly.express as px
 import plotly.graph_objects as go
@@ -443,8 +444,50 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 
 
 # -----------------------------------------------------------------------------
-# CACHED DATA & MODEL LOADERS
+# FASTAPI BACKEND CLIENT & CACHED DATA / MODEL LOADERS
 # -----------------------------------------------------------------------------
+API_BASE_URL = os.environ.get("AEROGUARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
+
+
+@st.cache_data(ttl=15)
+def check_api_health():
+    """Checks if the AeroGuard FastAPI server is reachable (cached 15s)."""
+    try:
+        resp = requests.get(f"{API_BASE_URL}/health", timeout=0.4)
+        if resp.status_code == 200:
+            return True, resp.json()
+    except Exception:
+        pass
+    return False, None
+
+
+def api_predict_sequence(df_seq: pd.DataFrame, model_name: str, confidence_level: float, use_tuned: bool, _predictor, api_online: bool = False):
+    """Routes prediction through FastAPI /predict/sequence when online, with local fallback."""
+    if api_online:
+        try:
+            payload = {
+                "records": df_seq.to_dict(orient="records"),
+                "model_name": model_name,
+                "confidence_level": confidence_level,
+                "use_tuned": use_tuned
+            }
+            resp = requests.post(f"{API_BASE_URL}/predict/sequence", json=payload, timeout=5.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                return data, data.get("comparison"), True
+        except Exception:
+            pass
+
+    pred_res = _predictor.predict_single(
+        df_seq,
+        model_name=model_name,
+        confidence_level=confidence_level,
+        use_tuned=use_tuned
+    )
+    comp_res = _predictor.compare_models(df_seq, use_tuned=use_tuned)
+    return pred_res, comp_res, False
+
+
 @st.cache_resource
 def load_cached_predictor():
     """Initializes and caches the AeroGuard ML predictor."""
@@ -463,8 +506,22 @@ def load_fleet_data(subset: str = 'FD001'):
 
 
 @st.cache_data
-def get_cached_fleet_predictions(_predictor, _df, model_name: str = 'XGBoost'):
-    """Caches full fleet prediction calculations."""
+def get_cached_fleet_predictions(_predictor, _df, model_name: str = 'XGBoost', cohort_hint: str = 'test'):
+    """Fetches fleet predictions from FastAPI /fleet/{cohort} when online, else computes locally."""
+    api_ok, _ = check_api_health()
+    if api_ok:
+        try:
+            resp = requests.get(
+                f"{API_BASE_URL}/fleet/{cohort_hint}",
+                params={"model_name": model_name},
+                timeout=4.0
+            )
+            if resp.status_code == 200:
+                recs = resp.json().get("records", [])
+                if recs:
+                    return pd.DataFrame(recs)
+        except Exception:
+            pass
     return _predictor.get_fleet_predictions(_df, model_name=model_name)
 
 
@@ -506,6 +563,12 @@ if "selected_page" not in st.session_state:
     st.session_state["selected_page"] = nav_options[0]
 
 rec_model = predictor.metrics.get('recommended_model', 'XGBoost') if (models_ready and predictor.metrics) else 'XGBoost'
+api_online, api_health_data = check_api_health()
+api_badge_html = (
+    f'<span class="web-status-pill">● API Connected ({API_BASE_URL.replace("http://", "")})</span>'
+    if api_online else
+    '<span class="web-status-pill">● FD001 System Online</span>'
+)
 
 st.markdown(f"""
 <div class="web-navbar">
@@ -517,7 +580,7 @@ st.markdown(f"""
         </div>
     </div>
     <div class="web-nav-meta">
-        <span class="web-status-pill">● FD001 System Online</span>
+        {api_badge_html}
         <span class="web-model-pill">Model: {rec_model} (Val MAE: 10.71 cyc)</span>
     </div>
 </div>
@@ -879,6 +942,19 @@ if selected_page == "Prediction Simulator":
 
         st.markdown("</div>", unsafe_allow_html=True)
 
+        # Compute prediction & head-to-head comparison via REST API (with local fallback)
+        if active_input_df is not None:
+            prediction_res, comp_res, via_api = api_predict_sequence(
+                active_input_df,
+                model_name=selected_model_name,
+                confidence_level=selected_conf,
+                use_tuned=use_tuned_models,
+                _predictor=predictor,
+                api_online=api_online
+            )
+        else:
+            prediction_res, comp_res, via_api = None, None, False
+
         # Head to Head Comparison Card
         st.markdown("""
         <div class="ag-card">
@@ -887,8 +963,7 @@ if selected_page == "Prediction Simulator":
             </div>
         """, unsafe_allow_html=True)
 
-        if active_input_df is not None:
-            comp_res = predictor.compare_models(active_input_df, use_tuned=use_tuned_models)
+        if comp_res is not None:
             rf_val = comp_res['random_forest']['predicted_rul']
             xgb_val = comp_res['xgboost']['predicted_rul']
             diff_val = comp_res['difference']
@@ -920,13 +995,7 @@ if selected_page == "Prediction Simulator":
             </div>
         """, unsafe_allow_html=True)
 
-        if active_input_df is not None:
-            prediction_res = predictor.predict_single(
-                active_input_df,
-                model_name=selected_model_name,
-                confidence_level=selected_conf,
-                use_tuned=use_tuned_models
-            )
+        if prediction_res is not None:
             pred_rul = prediction_res['predicted_rul']
             health_info = prediction_res['health_info']
             unc_info = prediction_res['uncertainty']

@@ -129,18 +129,27 @@ class AeroGuardPredictor:
         config_path = self.models_dir / 'feature_config.json'
 
         if not rf_path.exists() or not xgb_path.exists():
-            raise FileNotFoundError(
-                f"Model artifacts not found in '{self.models_dir}'. "
-                f"Please run 'python train.py' first to train and save the models."
-            )
+            import train
+            train.run_training_pipeline(data_dir=str(DATA_DIR), models_dir=str(self.models_dir))
 
-        self.rf_model = joblib.load(rf_path)
-        self.xgb_model = joblib.load(xgb_path)
+        try:
+            self.rf_model = joblib.load(rf_path)
+            self.xgb_model = joblib.load(xgb_path)
+        except Exception:
+            # Handle scikit-learn / Cython pickle incompatibility (e.g., cinit() arg mismatch across Python envs)
+            import train
+            train.run_training_pipeline(data_dir=str(DATA_DIR), models_dir=str(self.models_dir))
+            self.rf_model = joblib.load(rf_path)
+            self.xgb_model = joblib.load(xgb_path)
 
-        if rf_tuned_path.exists():
-            self.rf_tuned_model = joblib.load(rf_tuned_path)
-        if xgb_tuned_path.exists():
-            self.xgb_tuned_model = joblib.load(xgb_tuned_path)
+        try:
+            if rf_tuned_path.exists():
+                self.rf_tuned_model = joblib.load(rf_tuned_path)
+            if xgb_tuned_path.exists():
+                self.xgb_tuned_model = joblib.load(xgb_tuned_path)
+        except Exception:
+            self.rf_tuned_model = None
+            self.xgb_tuned_model = None
 
         if metrics_path.exists():
             with open(metrics_path, 'r') as f:
